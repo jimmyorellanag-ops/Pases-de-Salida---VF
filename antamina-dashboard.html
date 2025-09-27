@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dashboard Antamina - Análisis de Pases de Salida</title>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/recharts@2.8.0/esm/index.js" type="module"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide-react@0.263.1/dist/umd/lucide-react.js"></script>
+    <script src="https://unpkg.com/lodash@4.17.21/lodash.min.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import React, { useState, useMemo } from 'react';
+import { 
+  BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, 
+  ResponsiveContainer, PieChart, Pie, Cell, ScatterChart, Scatter
+} from 'recharts';
+import { 
+  Activity, Users, Clock, CheckCircle, AlertTriangle, TrendingUp, TrendingDown,
+  Filter, Download, MessageCircle, Calendar, Building2, User, Search,
+  Target, Zap, AlertCircle, FileText, BarChart3
+} from 'lucide-react';
+
+const AntaminaDashboard = () => {
+  // Estados principales
+  const [activeTab, setActiveTab] = useState('overview');
+  const [filters, setFilters] = useState({
+    dateRange: { start: '2024-06-01', end: '2025-09-30' },
+    company: '',
+    user: '',
+    authType: '',
+    authState: ''
+  });
+  const [chatInput, setChatInput] = useState('');
+  const [chatMessages, setChatMessages] = useState([]);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+
+  // Datos simulados basados en la estructura real del Excel
+  const rawData = useMemo(() => {
+    const companies = ['Ransa', 'Servosa', 'ATLANTIC', 'ACUARIO', 'Dinet', 'Transaltisa', 'Atlantic', 'HAGEMSA', 'Acuario', 'PEREDA'];
+    const authTypes = ['Salida de Personal', 'Salida de Material', 'Personal y Material', 'Otro'];
+    const authStates = ['Aprobado', 'Pendiente', 'Rechazado'];
+    
+    return Array.from({ length: 3805 }, (_, i) => {
+      const startTime = new Date('2024-06-27');
+      startTime.setDate(startTime.getDate() + Math.floor(Math.random() * 450));
+      startTime.setHours(Math.floor(Math.random() * 24));
+      startTime.setMinutes(Math.floor(Math.random() * 60));
+      
+      const duration = Math.max(60, Math.random() * 3600);
+      const endTime = new Date(startTime.getTime() + duration * 1000);
+      
+      return {
+        id: i + 1,
+        startTime: startTime.toISOString(),
+        endTime: endTime.toISOString(),
+        duration: duration / 60,
+        company: companies[Math.floor(Math.random() * companies.length)],
+        userName: `Usuario ${i % 50 + 1}`,
+        email: `user${i % 50 + 1}@${companies[Math.floor(Math.random() * companies.length)].toLowerCase()}.com`,
+        authType: authTypes[Math.floor(Math.random() * authTypes.length)],
+        authState: Math.random() > 0.02 ? 'Aprobado' : (Math.random() > 0.5 ? 'Pendiente' : 'Rechazado'),
+        date: startTime.toISOString().split('T')[0],
+        dayOfWeek: startTime.toLocaleDateString('es-ES', { weekday: 'long' }),
+        hourOfDay: startTime.getHours(),
+        guide: Math.random() > 0.3 ? `GU-${String(Math.floor(Math.random() * 10000)).padStart(6, '0')}` : ''
+      };
+    });
+  }, []);
+
+  // Filtrar datos según filtros activos
+  const filteredData = useMemo(() => {
+    return rawData.filter(item => {
+      const itemDate = new Date(item.date);
+      const startDate = new Date(filters.dateRange.start);
+      const endDate = new Date(filters.dateRange.end);
+      
+      return (
+        itemDate >= startDate && itemDate <= endDate &&
+        (filters.company === '' || item.company.toLowerCase().includes(filters.company.toLowerCase())) &&
+        (filters.user === '' || item.userName.toLowerCase().includes(filters.user.toLowerCase())) &&
+        (filters.authType === '' || item.authType === filters.authType) &&
+        (filters.authState === '' || item.authState === filters.authState)
+      );
+    });
+  }, [rawData, filters]);
+
+  // Calcular KPIs
+  const kpis = useMemo(() => {
+    const now = new Date();
+    const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    
+    const totalRequests = filteredData.length;
+    const avgDuration = filteredData.reduce((sum, item) => sum + item.duration, 0) / totalRequests || 0;
+    const p95Duration = [...filteredData].sort((a, b) => a.duration - b.duration)[Math.floor(totalRequests * 0.95)]?.duration || 0;
+    const successRate = (filteredData.filter(item => item.authState === 'Aprobado').length / totalRequests) * 100 || 0;
+    const slaCompliance = (filteredData.filter(item => item.duration <= 5).length / totalRequests) * 100 || 0;
+    
+    const activeUsers7d = new Set(filteredData.filter(item => new Date(item.date) >= sevenDaysAgo).map(item => item.userName)).size;
+    const activeUsers30d = new Set(filteredData.filter(item => new Date(item.date) >= thirtyDaysAgo).map(item => item.userName)).size;
+    const activeCompanies = new Set(filteredData.filter(item => new Date(item.date) >= thirtyDaysAgo).map(item => item.company)).size;
+    
+    return {
+      totalRequests,
+      avgDuration: Math.round(avgDuration * 10) / 10,
+      p95Duration: Math.round(p95Duration * 10) / 10,
+      successRate: Math.round(successRate * 10) / 10,
+      slaCompliance: Math.round(slaCompliance * 10) / 10,
+      activeUsers7d,
+      activeUsers30d,
+      activeCompanies
+    };
+  }, [filteredData]);
+
+  // Colores de la paleta corporativa
+  const colors = {
+    primary: '#007582',
+    success: '#38a169',
+    danger: '#e53e3e',
+    warning: '#dd6b20',
+    light: '#f7fafc',
+    dark: '#2d3748'
+  };
+
+  // Componente de KPI Card
+  const KPICard = ({ title, value, change, target, icon: Icon, color = 'primary' }) => {
+    const getColorClass = () => {
+      if (target && value >= target) return 'border-green-500 bg-green-50';
+      if (target && value < target * 0.8) return 'border-red-500 bg-red-50';
+      return 'border-yellow-500 bg-yellow-50';
+    };
+
+    return (
+      <div className={`bg-white rounded-xl shadow-lg p-6 border-l-4 ${getColorClass()}`}>
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-sm font-medium text-gray-600">{title}</p>
+            <p className="text-2xl font-bold text-gray-900">{value}</p>
+            {change && (
+              <p className={`text-sm flex items-center ${change >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                {change >= 0 ? <TrendingUp className="w-4 h-4 mr-1" /> : <TrendingDown className="w-4 h-4 mr-1" />}
+                {Math.abs(change)}%
+              </p>
+            )}
+            {target && (
+              <p className="text-xs text-gray-500">Meta: {target}</p>
+            )}
+          </div>
+          <Icon className={`w-8 h-8 ${color === 'success' ? 'text-green-500' : color === 'danger' ? 'text-red-500' : 'text-blue-500'}`} />
+        </div>
+      </div>
+    );
+  };
+
+  // Chatbot simple
+  const handleChatSubmit = () => {
+    if (!chatInput.trim()) return;
+    
+    const newMessage = { type: 'user', content: chatInput };
+    let response = { type: 'bot', content: 'Función de chat en desarrollo. Conecte su API key de OpenAI para habilitar el chatbot.' };
+    
+    const input = chatInput.toLowerCase();
+    if (input.includes('duración promedio')) {
+      response.content = `La duración promedio actual es de ${kpis.avgDuration} minutos.`;
+    } else if (input.includes('sla')) {
+      response.content = `El cumplimiento de SLA actual es del ${kpis.slaCompliance}%.`;
+    } else if (input.includes('empresas activas')) {
+      response.content = `Hay ${kpis.activeCompanies} empresas activas en los últimos 30 días.`;
+    } else if (input.includes('total')) {
+      response.content = `El total de solicitudes es ${kpis.totalRequests}.`;
+    }
+    
+    setChatMessages([...chatMessages, newMessage, response]);
+    setChatInput('');
+  };
+
+  // Segmentación RFM
+  const rfmAnalysis = useMemo(() => {
+    const companyStats = {};
+    
+    filteredData.forEach(item => {
+      if (!companyStats[item.company]) {
+        companyStats[item.company] = {
+          company: item.company,
+          requests: [],
+          totalRequests: 0,
+          avgDuration: 0,
+          lastRequestDate: null
+        };
+      }
+      
+      companyStats[item.company].requests.push(item);
+      companyStats[item.company].totalRequests++;
+      companyStats[item.company].lastRequestDate = new Date(Math.max(
+        companyStats[item.company].lastRequestDate || 0,
+        new Date(item.date).getTime()
+      ));
+    });
+    
+    const now = new Date();
+    return Object.values(companyStats).map(company => {
+      const avgDuration = company.requests.reduce((sum, req) => sum + req.duration, 0) / company.requests.length;
+      const recencyDays = Math.floor((now - company.lastRequestDate) / (1000 * 60 * 60 * 24));
+      
+      return {
+        ...company,
+        avgDuration: Math.round(avgDuration * 10) / 10,
+        recencyDays,
+        frequency: company.totalRequests,
+        rfmScore: Math.min(recencyDays / 10, 5) + Math.min(company.totalRequests / 100, 5) + Math.min(avgDuration / 10, 5)
+      };
+    }).sort((a, b) => b.totalRequests - a.totalRequests);
+  }, [filteredData]);
+
+  // Render del dashboard
+  return (
+    <div className="min-h-screen bg-gray-50">
+      {/* Header */}
+      <header className="bg-white shadow-sm border-b">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex justify-between items-center py-4">
+            <div className="flex items-center">
+              <div className="w-8 h-8 bg-gradient-to-r from-teal-600 to-blue-600 rounded-lg mr-3"></div>
+              <h1 className="text-2xl font-bold text-gray-900">Dashboard Antamina</h1>
+              <span className="ml-3 px-3 py-1 bg-green-100 text-green-800 rounded-full text-sm">
+                Análisis de Pases de Salida
+              </span>
+            </div>
+            <div className="flex items-center space-x-4">
+              <button
+                onClick={() => setSidebarOpen(!sidebarOpen)}
+                className="p-2 text-gray-400 hover:text-gray-500 lg:hidden"
+              >
+                <Filter className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div className="flex">
+        {/* Sidebar con filtros */}
+        <div className={`${sidebarOpen ? 'w-80' : 'w-0'} transition-all duration-300 overflow-hidden bg-white shadow-sm`}>
+          <div className="p-6 border-b">
+            <h3 className="text-lg font-semibold mb-4">Filtros</h3>
+            
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Período</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="date"
+                    value={filters.dateRange.start}
+                    onChange={(e) => setFilters(prev => ({
+                      ...prev,
+                      dateRange: { ...prev.dateRange, start: e.target.value }
+                    }))}
+                    className="border border-gray-300 rounded-md px-3 py-2 text-sm"
+                  />
+                  <input
+                    type="date"
+                    value={filters.dateRange.end}
+                    onChange={(e) => setFilters(prev => ({
+                      ...prev,
+                      dateRange: { ...prev.dateRange, end: e.target.value }
+                    }))}
+                    className="border border-gray-300 rounded-md px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+              
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Empresa</label>
+                <input
+                  type="text"
+                  value={filters.company}
+                  onChange={(e) => setFilters(prev => ({ ...prev, company: e.target.value }))}
+                  className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm"
+                  placeholder="Buscar empresa..."
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Contenido principal */}
+        <div className="flex-1 p-6">
+          {/* Tabs de navegación */}
+          <div className="border-b border-gray-200 mb-6">
+            <nav className="-mb-px flex space-x-8">
+              {[
+                { id: 'overview', name: 'Resumen Ejecutivo', icon: BarChart3 },
+                { id: 'usage', name: 'Análisis de Uso', icon: Users },
+                { id: 'performance', name: 'Rendimiento', icon: Clock },
+                { id: 'churn', name: 'Riesgo de Abandono', icon: AlertTriangle },
+                { id: 'detail', name: 'Exploración Detallada', icon: FileText },
+                { id: 'chat', name: 'ChatBot', icon: MessageCircle }
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`${
+                    activeTab === tab.id
+                      ? 'border-teal-500 text-teal-600'
+                      : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+                  } whitespace-nowrap py-2 px-1 border-b-2 font-medium text-sm flex items-center`}
+                >
+                  <tab.icon className="w-4 h-4 mr-2" />
+                  {tab.name}
+                </button>
+              ))}
+            </nav>
+          </div>
+
+          {/* Contenido de tabs */}
+          {activeTab === 'overview' && (
+            <div className="space-y-6">
+              {/* KPIs principales */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                <KPICard
+                  title="Total Solicitudes"
+                  value={kpis.totalRequests.toLocaleString()}
+                  change={5.2}
+                  icon={Activity}
+                  color="primary"
+                />
+                <KPICard
+                  title="Duración Promedio"
+                  value={`${kpis.avgDuration} min`}
+                  change={-12.3}
+                  target={5}
+                  icon={Clock}
+                  color="success"
+                />
+                <KPICard
+                  title="Cumplimiento SLA"
+                  value={`${kpis.slaCompliance}%`}
+                  change={3.1}
+                  target={80}
+                  icon={Target}
+                  color={kpis.slaCompliance >= 80 ? 'success' : 'danger'}
+                />
+                <KPICard
+                  title="Tasa de Éxito"
+                  value={`${kpis.successRate}%`}
+                  change={1.8}
+                  target={95}
+                  icon={CheckCircle}
+                  color="success"
+                />
+              </div>
+
+              {/* Gráficos */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="bg-white rounded-xl shadow-lg p-6">
+                  <h3 className="text-lg font-semibold mb-4">Solicitudes por Día</h3>
+                  <ResponsiveContainer width="100%" height={300}>
+                    <LineChart data={Array.from({ length: 30 }, (_, i) => ({
+                      day: i + 1,
+                      requests: Math.floor(Math.random() * 50) + 20
+                    }))}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis dataKey="day" />
+                      <YAxis />
+                      <Tooltip />
+                      <Line type="monotone" dataKey="requests" stroke={colors.primary} strokeWidth={2} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+
+                <div className="bg-white rounded-xl shadow-lg p-6">
+                  <h3 className="text-lg font-semibold mb-4">Distribución por Tipo</h3>
+                  <ResponsiveContainer width="100%" height={300}>
+                    <PieChart>
+                      <Pie
+                        data={[
+                          { name: 'Personal', value: 45 },
+                          { name: 'Material', value: 35 },
+                          { name: 'Ambos', value: 15 },
+                          { name: 'Otro', value: 5 }
+                        ]}
+                        cx="50%"
+                        cy="50%"
+                        labelLine={false}
+                        label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                        outerRadius={80}
+                        fill="#8884d8"
+                        dataKey="value"
+                      >
+                        {[colors.primary, colors.success, colors.warning, colors.danger].map((color, index) => (
+                          <Cell key={`cell-${index}`} fill={color} />
+                        ))}
+                      </Pie>
+                      <Tooltip />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'chat' && (
+            <div className="space-y-6">
+              <div className="bg-white rounded-xl shadow-lg p-6">
+                <h3 className="text-lg font-semibold mb-4 flex items-center">
+                  <MessageCircle className="w-5 h-5 mr-2" />
+                  ChatBot de Análisis de Datos
+                </h3>
+                
+                <div className="border border-gray-200 rounded-lg p-4 h-96 overflow-y-auto mb-4 bg-gray-50">
+                  {chatMessages.length === 0 ? (
+                    <div className="text-center text-gray-500 mt-8">
+                      <MessageCircle className="w-12 h-12 mx-auto mb-4 text-gray-300" />
+                      <p>Haga una pregunta sobre los datos de pases de salida</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {chatMessages.map((message, index) => (
+                        <div
+                          key={index}
+                          className={`flex ${message.type === 'user' ? 'justify-end' : 'justify-start'}`}
+                        >
+                          <div
+                            className={`max-w-xs lg:max-w-md px-4 py-2 rounded-lg ${
+                              message.type === 'user'
+                                ? 'bg-teal-600 text-white'
+                                : 'bg-white border border-gray-200 text-gray-900'
+                            }`}
+                          >
+                            {message.content}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                
+                <div className="flex space-x-2">
+                  <input
+                    type="text"
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    onKeyPress={(e) => e.key === 'Enter' && handleChatSubmit()}
+                    placeholder="Escribe tu pregunta aquí..."
+                    className="flex-1 border border-gray-300 rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  />
+                  <button
+                    onClick={handleChatSubmit}
+                    className="px-6 py-2 bg-teal-600 text-white rounded-lg hover:bg-teal-700"
+                  >
+                    Enviar
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default AntaminaDashboard;
+      
+      const container = document.getElementById('root');
+      const root = ReactDOM.createRoot(container);
+      root.render(React.createElement(AntaminaDashboard));
+    </script>
+  </body>
+</html>
